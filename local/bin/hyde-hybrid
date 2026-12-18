@@ -1,0 +1,756 @@
+#!/usr/bin/env bash
+# hyde-hybrid — Theme, Wallbash, Wallpaper & Animation manager for Lucid x HyDE
+# Strict policy: preserves user pointer, typography, and display-manager settings untouched.
+
+set -euo pipefail
+
+# ---------------------------------------------------------------------------
+# Paths & Environment
+# ---------------------------------------------------------------------------
+
+SCRIPT_REALPATH="$(realpath "${BASH_SOURCE[0]}")"
+SCRIPT_DIR="$(dirname "$SCRIPT_REALPATH")"
+
+XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+XDG_CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
+XDG_DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+
+HYDE_DIR="${HYDE_DIR:-$XDG_CONFIG_HOME/hyde}"
+THEMES_DIR="${HYDE_THEMES_DIR:-$HYDE_DIR/themes}"
+STATE_FILE="${HYDE_STATE_FILE:-$HYDE_DIR/state.json}"
+ANIM_CONF="${HYDE_ANIM_CONF:-$HYDE_DIR/animation.conf}"
+ANIM_DIR="${HYDE_ANIM_DIR:-$XDG_CONFIG_HOME/hypr/hyde-animations}"
+THUMBS_DIR="${HYDE_THUMBS_DIR:-$XDG_CACHE_HOME/hyde-hybrid/thumbs}"
+if [[ -n "${XDG_RUNTIME_DIR:-}" && -d "${XDG_RUNTIME_DIR:-}" ]]; then
+    LOCK_FILE="$XDG_RUNTIME_DIR/hyde-hybrid.lock"
+else
+    LOCK_FILE="/tmp/hyde-hybrid-${UID:-$(id -u)}.lock"
+fi
+
+# Locate color_bridge.py (installed location first, then sibling staging dir)
+if [[ -n "${HYDE_HYBRID_LIB:-}" && -f "$HYDE_HYBRID_LIB/color_bridge.py" ]]; then
+    COLOR_BRIDGE="$HYDE_HYBRID_LIB/color_bridge.py"
+elif [[ -f "$HOME/.local/lib/hyde-hybrid/color_bridge.py" ]]; then
+    COLOR_BRIDGE="$HOME/.local/lib/hyde-hybrid/color_bridge.py"
+elif [[ -f "$SCRIPT_DIR/../lib/hyde-hybrid/color_bridge.py" ]]; then
+    COLOR_BRIDGE="$SCRIPT_DIR/../lib/hyde-hybrid/color_bridge.py"
+else
+    COLOR_BRIDGE="$HOME/.local/lib/hyde-hybrid/color_bridge.py"
+fi
+
+# Locate Rofi gallery themes (installed ~/.config/rofi first, then sibling staging dir)
+if [[ -n "${HYDE_HYBRID_ROFI_DIR:-}" && -d "$HYDE_HYBRID_ROFI_DIR" ]]; then
+    ROFI_DIR="$HYDE_HYBRID_ROFI_DIR"
+elif [[ -f "$XDG_CONFIG_HOME/rofi/selector.rasi" ]]; then
+    ROFI_DIR="$XDG_CONFIG_HOME/rofi"
+elif [[ -d "$SCRIPT_DIR/../rofi" ]]; then
+    ROFI_DIR="$SCRIPT_DIR/../rofi"
+else
+    ROFI_DIR="$XDG_CONFIG_HOME/rofi"
+fi
+
+WALL_TRANSITION="${HYDE_WALL_TRANSITION:-grow}"
+WALL_DURATION="${HYDE_WALL_DURATION:-0.6}"
+WALL_FPS="${HYDE_WALL_FPS:-60}"
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+log_info() { printf '[hyde-hybrid] %s\n' "$*" >&2; }
+log_err()  { printf '[hyde-hybrid] ERROR: %s\n' "$*" >&2; }
+
+notify_user() {
+    local title="$1"
+    local body="$2"
+    local icon="${3:-}"
+    if ! command -v notify-send >/dev/null 2>&1; then
+        return 0
+    fi
+    if [[ -n "$icon" && -f "$icon" ]]; then
+        notify-send -a "HyDE Hybrid" -i "$icon" "$title" "$body" 2>/dev/null || true
+    else
+        notify-send -a "HyDE Hybrid" "$title" "$body" 2>/dev/null || true
+    fi
+}
+
+require_cmd() {
+    if ! command -v "$1" >/dev/null 2>&1; then
+        log_err "Required command not found: $1"
+        exit 1
+    fi
+}
+
+acquire_lock() {
+    mkdir -p "$(dirname "$LOCK_FILE")"
+    exec {HYDE_LOCK_FD}>"$LOCK_FILE"
+    flock -w 15 "$HYDE_LOCK_FD" || {
+        log_err "Another hyde-hybrid operation is in progress."
+        exit 1
+    }
+}
+
+atomic_write_file() {
+    local target="$1"
+    local content="$2"
+    local dir tmp
+    dir="$(dirname "$target")"
+    mkdir -p "$dir"
+    tmp="$(mktemp "$dir/.$(basename "$target").XXXXXX")"
+    printf '%s' "$content" >"$tmp"
+    chmod 644 "$tmp"
+    mv -f "$tmp" "$target"
+}
+
+ensure_state_file() {
+    if [[ ! -f "$STATE_FILE" ]] || ! jq -e 'type == "object"' "$STATE_FILE" >/dev/null 2>&1; then
+        atomic_write_file "$STATE_FILE" $'{\n  "theme": "",\n  "wallpaper": "",\n  "wallbash_mode": 0,\n  "animation": "",\n  "theme_wallpapers": {}\n}\n'
+    fi
+}
+
+state_get() {
+    local jq_expr="$1"
+    local default="${2:-}"
+    ensure_state_file
+    local val
+    val="$(jq -r "$jq_expr // empty" "$STATE_FILE" 2>/dev/null || true)"
+    if [[ -n "$val" ]]; then
+        printf '%s' "$val"
+    else
+        printf '%s' "$default"
+    fi
+}
+
+state_update() {
+    # Usage: state_update <jq_filter> [jq args...]
+    ensure_state_file
+    local dir tmp
+    dir="$(dirname "$STATE_FILE")"
+    mkdir -p "$dir"
+    tmp="$(mktemp "$dir/.state.json.XXXXXX")"
+    if jq "$@" "$STATE_FILE" >"$tmp" && [[ -s "$tmp" ]]; then
+        chmod 644 "$tmp"
+        mv -f "$tmp" "$STATE_FILE"
+    else
+        rm -f "$tmp"
+        log_err "Failed to update $STATE_FILE"
+        return 1
+    fi
+}
+
+mode_label() {
+    case "$1" in
+        0) printf 'Theme (Curated)' ;;
+        1) printf 'Wallbash Auto' ;;
+        2) printf 'Wallbash Dark' ;;
+        3) printf 'Wallbash Light' ;;
+        *) printf 'Theme (Curated)' ;;
+    esac
+}
+
+parse_mode_arg() {
+    local raw="${1,,}"
+    case "$raw" in
+        0 | theme) printf '0' ;;
+        1 | auto)  printf '1' ;;
+        2 | dark)  printf '2' ;;
+        3 | light) printf '3' ;;
+        *) return 1 ;;
+    esac
+}
+
+# ---------------------------------------------------------------------------
+# Theme & Wallpaper Discovery + Thumbnail Cache
+# ---------------------------------------------------------------------------
+
+list_themes() {
+    [[ -d "$THEMES_DIR" ]] || return 0
+    local entries=()
+    local d name sort_key
+    while IFS= read -r -d '' d; do
+        name="$(basename "$d")"
+        [[ "$name" == .* ]] && continue
+        if [[ -f "$d/.sort" ]]; then
+            sort_key="$(head -n 1 "$d/.sort" | tr -cd '0-9')"
+            sort_key="${sort_key:-50}"
+        else
+            sort_key="50"
+        fi
+        entries+=("$(printf '%06d\t%s' "$((10#$sort_key))" "$name")")
+    done < <(find -H "$THEMES_DIR" -mindepth 1 -maxdepth 1 -type d -print0)
+
+    if (( ${#entries[@]} > 0 )); then
+        printf '%s\n' "${entries[@]}" | sort -t $'\t' -k1,1n -k2,2 | cut -f2-
+    fi
+}
+
+list_wallpapers_in_dir() {
+    local dir="$1"
+    [[ -d "$dir" ]] || return 0
+    find -H "$dir" -type f \
+        \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' -o -iname '*.gif' \) \
+        ! -path '*/logo/*' \
+        ! -path '*/.*' \
+        -print | sort -V
+}
+
+find_theme_wallpaper() {
+    local theme="$1"
+    local tdir="$THEMES_DIR/$theme"
+    ensure_state_file
+    local saved
+    saved="$(jq -r --arg t "$theme" '.theme_wallpapers[$t] // empty' "$STATE_FILE" 2>/dev/null || true)"
+    if [[ -n "$saved" && -f "$saved" ]]; then
+        realpath "$saved"
+        return 0
+    fi
+    if [[ -e "$tdir/wall.set" ]]; then
+        local resolved
+        resolved="$(realpath "$tdir/wall.set" 2>/dev/null || true)"
+        if [[ -n "$resolved" && -f "$resolved" ]]; then
+            printf '%s\n' "$resolved"
+            return 0
+        fi
+    fi
+    local first=""
+    if [[ -d "$tdir/wallpapers" ]]; then
+        first="$(list_wallpapers_in_dir "$tdir/wallpapers" | head -n 1 || true)"
+    fi
+    if [[ -z "$first" ]]; then
+        first="$(list_wallpapers_in_dir "$tdir" | head -n 1 || true)"
+    fi
+    if [[ -n "$first" && -f "$first" ]]; then
+        realpath "$first"
+        return 0
+    fi
+    return 1
+}
+
+ensure_thumb() {
+    local img="$1"
+    [[ -f "$img" ]] || return 1
+    mkdir -p "$THUMBS_DIR"
+    local real hash thumb tmp
+    real="$(realpath "$img")"
+    hash="$(printf '%s' "$real" | sha1sum | awk '{print $1}')"
+    thumb="$THUMBS_DIR/${hash}.png"
+    if [[ -f "$thumb" && "$thumb" -nt "$real" ]]; then
+        printf '%s\n' "$thumb"
+        return 0
+    fi
+    if command -v magick >/dev/null 2>&1; then
+        tmp="$(mktemp "$THUMBS_DIR/.thumb.${hash}.XXXXXX.png")"
+        if magick "${real}[0]" -strip -thumbnail 500x500^ -gravity center -extent 500x500 -quality 90 "$tmp" 2>/dev/null; then
+            mv -f "$tmp" "$thumb"
+            printf '%s\n' "$thumb"
+            return 0
+        fi
+        rm -f "$tmp"
+    fi
+    # Fallback to original image if magick fails
+    printf '%s\n' "$real"
+    return 0
+}
+
+get_monitor_width() {
+    local width=1920
+    if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && command -v hyprctl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+        local mon_w mon_scale
+        mon_w="$(hyprctl -j monitors 2>/dev/null | jq -r 'first(.[] | select(.focused==true) | if (.transform % 2 == 0) then .width else .height end) // 1920' 2>/dev/null || echo 1920)"
+        mon_scale="$(hyprctl -j monitors 2>/dev/null | jq -r 'first(.[] | select(.focused==true) | .scale) // 1' 2>/dev/null || echo 1)"
+        width="$(awk -v w="$mon_w" -v s="$mon_scale" 'BEGIN { if (s <= 0) s = 1; printf "%d", w / s }')"
+    fi
+    printf '%s\n' "${width:-1920}"
+}
+
+# ---------------------------------------------------------------------------
+# Wallpaper Backend (awww) & Color Bridge Invocation
+# ---------------------------------------------------------------------------
+
+apply_wallpaper_awww() {
+    local img="$1"
+    local trans="${2:-$WALL_TRANSITION}"
+    [[ -f "$img" ]] || {
+        log_err "Wallpaper file not found: $img"
+        return 1
+    }
+    if ! command -v awww >/dev/null 2>&1; then
+        log_info "awww not found; skipping wallpaper render for $img"
+        return 0
+    fi
+    if ! awww query >/dev/null 2>&1; then
+        if command -v awww-daemon >/dev/null 2>&1; then
+            awww-daemon --format xrgb </dev/null >/dev/null 2>&1 &
+            disown || true
+            local tries=0
+            while (( tries < 20 )); do
+                awww query >/dev/null 2>&1 && break
+                sleep 0.1
+                tries=$((tries + 1))
+            done
+        fi
+    fi
+
+    local pos="center"
+    if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && command -v hyprctl >/dev/null 2>&1; then
+        local cur
+        cur="$(hyprctl cursorpos 2>/dev/null | tr -d ' ' | grep -E '^[0-9]+,[0-9]+$' || true)"
+        if [[ -n "$cur" ]]; then
+            pos="$cur"
+        fi
+    fi
+
+    awww img "$(realpath "$img")" \
+        --transition-type "$trans" \
+        --transition-bezier .43,1.19,1,.4 \
+        --transition-duration "$WALL_DURATION" \
+        --transition-fps "$WALL_FPS" \
+        --invert-y \
+        --transition-pos "$pos" >/dev/null 2>&1 || true
+}
+
+run_color_bridge() {
+    local extra_args=("$@")
+    if [[ ! -f "$COLOR_BRIDGE" ]]; then
+        log_err "color_bridge.py not found at $COLOR_BRIDGE"
+        return 1
+    fi
+    python3 "$COLOR_BRIDGE" --state "$STATE_FILE" --themes-dir "$THEMES_DIR" "${extra_args[@]}"
+}
+
+# ---------------------------------------------------------------------------
+# Commands
+# ---------------------------------------------------------------------------
+
+cmd_theme_set() {
+    local theme="${1:-}"
+    local trans="${2:-$WALL_TRANSITION}"
+    [[ -n "$theme" ]] || { log_err "Usage: hyde-hybrid theme-set \"<Theme Name>\""; exit 1; }
+    if [[ "$theme" == */* || "$theme" == "." || "$theme" == ".." ]]; then
+        log_err "Invalid theme name: $theme"
+        exit 1
+    fi
+
+    local tdir="$THEMES_DIR/$theme"
+    [[ -d "$tdir" ]] || { log_err "Theme not found: $tdir"; exit 1; }
+
+    acquire_lock
+    local wall=""
+    wall="$(find_theme_wallpaper "$theme" || true)"
+    if [[ -n "$wall" && -f "$wall" ]]; then
+        ln -sfn "$wall" "$tdir/wall.set"
+    fi
+
+    state_update \
+        --arg t "$theme" \
+        --arg w "$wall" \
+        '.theme = $t | .wallpaper = $w | .theme_wallpapers = ((.theme_wallpapers // {}) + (if $w != "" then {($t): $w} else {} end))'
+
+    if [[ -n "$wall" && -f "$wall" ]]; then
+        apply_wallpaper_awww "$wall" "$trans"
+    fi
+
+    run_color_bridge --hypr-reload
+
+    local thumb=""
+    if [[ -n "$wall" ]]; then
+        thumb="$(ensure_thumb "$wall" || true)"
+    fi
+    local mode
+    mode="$(state_get '.wallbash_mode' '0')"
+    notify_user "Theme Applied" "$theme ($(mode_label "$mode"))" "$thumb"
+}
+
+cmd_theme_select() {
+    require_cmd rofi
+    local themes=()
+    mapfile -t themes < <(list_themes)
+    if (( ${#themes[@]} == 0 )); then
+        notify_user "HyDE Hybrid" "No themes found in $THEMES_DIR"
+        exit 1
+    fi
+
+    local cur_theme
+    cur_theme="$(state_get '.theme' '')"
+
+    local mon_w cols
+    mon_w="$(get_monitor_width)"
+    cols=$(( mon_w / 340 ))
+    if (( cols < 2 )); then cols=2; fi
+    if (( cols > 5 )); then cols=5; fi
+    if (( ${#themes[@]} < cols )); then cols=${#themes[@]}; fi
+
+    local r_override="listview { columns: ${cols}; lines: 1; }"
+    local t wall thumb chosen=""
+    chosen="$(
+        for t in "${themes[@]}"; do
+            wall="$(find_theme_wallpaper "$t" || true)"
+            thumb=""
+            if [[ -n "$wall" ]]; then
+                thumb="$(ensure_thumb "$wall" || true)"
+            fi
+            if [[ -n "$thumb" ]]; then
+                printf '%s\0icon\x1f%s\n' "$t" "$thumb"
+            else
+                printf '%s\n' "$t"
+            fi
+        done | rofi -dmenu -show-icons -i \
+            -p "Themes" \
+            -theme "$ROFI_DIR/selector.rasi" \
+            -theme-str "$r_override" \
+            -select "$cur_theme" || true
+    )"
+
+    if [[ -n "$chosen" ]]; then
+        cmd_theme_set "$chosen"
+    fi
+}
+
+cmd_theme_step() {
+    local dir="$1" # next | prev
+    local themes=()
+    mapfile -t themes < <(list_themes)
+    (( ${#themes[@]} > 0 )) || { log_err "No themes found in $THEMES_DIR"; exit 1; }
+
+    local cur idx=0 i
+    cur="$(state_get '.theme' '')"
+    for i in "${!themes[@]}"; do
+        if [[ "${themes[$i]}" == "$cur" ]]; then
+            idx="$i"
+            break
+        fi
+    done
+
+    local next_idx trans
+    if [[ "$dir" == "next" ]]; then
+        next_idx=$(( (idx + 1) % ${#themes[@]} ))
+        trans="grow"
+    else
+        next_idx=$(( (idx - 1 + ${#themes[@]}) % ${#themes[@]} ))
+        trans="outer"
+    fi
+    cmd_theme_set "${themes[$next_idx]}" "$trans"
+}
+
+collect_active_wallpapers() {
+    local include_user_dir="${1:-1}"
+    local cur_theme tdir
+    cur_theme="$(state_get '.theme' '')"
+    tdir="$THEMES_DIR/$cur_theme"
+
+    local raw_list=()
+    if [[ -n "$cur_theme" && -d "$tdir/wallpapers" ]]; then
+        while IFS= read -r w; do
+            if [[ -n "$w" ]]; then raw_list+=("$w"); fi
+        done < <(list_wallpapers_in_dir "$tdir/wallpapers")
+    elif [[ -n "$cur_theme" && -d "$tdir" ]]; then
+        while IFS= read -r w; do
+            if [[ -n "$w" ]]; then raw_list+=("$w"); fi
+        done < <(list_wallpapers_in_dir "$tdir")
+    fi
+
+    if [[ "$include_user_dir" == "1" && -d "$HOME/Pictures/Wallpapers" ]]; then
+        while IFS= read -r w; do
+            if [[ -n "$w" ]]; then raw_list+=("$w"); fi
+        done < <(list_wallpapers_in_dir "$HOME/Pictures/Wallpapers")
+    fi
+
+    # Deduplicate by realpath while preserving order
+    declare -A seen=()
+    local w rp
+    for w in "${raw_list[@]}"; do
+        rp="$(realpath "$w" 2>/dev/null || printf '%s' "$w")"
+        if [[ -z "${seen[$rp]:-}" ]]; then
+            seen["$rp"]=1
+            printf '%s\n' "$rp"
+        fi
+    done
+}
+
+cmd_wall_set() {
+    local wall_arg="${1:-}"
+    local trans="${2:-$WALL_TRANSITION}"
+    [[ -n "$wall_arg" && -f "$wall_arg" ]] || { log_err "Wallpaper not found: $wall_arg"; exit 1; }
+
+    acquire_lock
+    local wall
+    wall="$(realpath "$wall_arg")"
+    local cur_theme
+    cur_theme="$(state_get '.theme' '')"
+
+    if [[ -n "$cur_theme" && -d "$THEMES_DIR/$cur_theme" ]]; then
+        ln -sfn "$wall" "$THEMES_DIR/$cur_theme/wall.set"
+    fi
+
+    state_update \
+        --arg t "$cur_theme" \
+        --arg w "$wall" \
+        '.wallpaper = $w | .theme_wallpapers = ((.theme_wallpapers // {}) + (if $t != "" then {($t): $w} else {} end))'
+
+    apply_wallpaper_awww "$wall" "$trans"
+    run_color_bridge
+
+    local thumb
+    thumb="$(ensure_thumb "$wall" || true)"
+    notify_user "Wallpaper Applied" "$(basename "$wall")" "$thumb"
+}
+
+cmd_wall_select() {
+    require_cmd rofi
+    local walls=()
+    mapfile -t walls < <(collect_active_wallpapers 1)
+    if (( ${#walls[@]} == 0 )); then
+        notify_user "HyDE Hybrid" "No wallpapers found for active theme."
+        exit 1
+    fi
+
+    local cur_wall cur_base=""
+    cur_wall="$(state_get '.wallpaper' '')"
+    if [[ -n "$cur_wall" ]]; then
+        cur_base="$(basename "$cur_wall")"
+    fi
+
+    local mon_w cols
+    mon_w="$(get_monitor_width)"
+    cols=$(( mon_w / 300 ))
+    if (( cols < 3 )); then cols=3; fi
+    if (( cols > 6 )); then cols=6; fi
+    if (( ${#walls[@]} < cols )); then cols=${#walls[@]}; fi
+
+    local r_override="listview { columns: ${cols}; lines: 2; }"
+    local w base thumb chosen=""
+    chosen="$(
+        for w in "${walls[@]}"; do
+            base="$(basename "$w")"
+            thumb="$(ensure_thumb "$w" || true)"
+            if [[ -n "$thumb" ]]; then
+                printf '%s:::%s\0icon\x1f%s\n' "$base" "$w" "$thumb"
+            else
+                printf '%s:::%s\n' "$base" "$w"
+            fi
+        done | rofi -dmenu -show-icons -i \
+            -p "Wallpapers" \
+            -display-column-separator ":::" \
+            -display-columns 1 \
+            -theme "$ROFI_DIR/wall-selector.rasi" \
+            -theme-str "$r_override" \
+            -select "$cur_base" || true
+    )"
+
+    if [[ -n "$chosen" ]]; then
+        local selected_path
+        selected_path="${chosen#*:::}"
+        if [[ -f "$selected_path" ]]; then
+            cmd_wall_set "$selected_path"
+        fi
+    fi
+}
+
+cmd_wall_step() {
+    local dir="$1" # next | prev
+    local walls=()
+    mapfile -t walls < <(collect_active_wallpapers 0)
+    if (( ${#walls[@]} == 0 )); then
+        mapfile -t walls < <(collect_active_wallpapers 1)
+    fi
+    (( ${#walls[@]} > 0 )) || { log_err "No wallpapers found."; exit 1; }
+
+    local cur cur_real="" idx=0 i
+    cur="$(state_get '.wallpaper' '')"
+    if [[ -n "$cur" && -e "$cur" ]]; then
+        cur_real="$(realpath "$cur")"
+    fi
+    for i in "${!walls[@]}"; do
+        if [[ "${walls[$i]}" == "$cur_real" ]]; then
+            idx="$i"
+            break
+        fi
+    done
+
+    local next_idx trans
+    if [[ "$dir" == "next" ]]; then
+        next_idx=$(( (idx + 1) % ${#walls[@]} ))
+        trans="grow"
+    else
+        next_idx=$(( (idx - 1 + ${#walls[@]}) % ${#walls[@]} ))
+        trans="outer"
+    fi
+    cmd_wall_set "${walls[$next_idx]}" "$trans"
+}
+
+cmd_wallbash_mode() {
+    local arg="${1:-cycle}"
+    acquire_lock
+    local cur_mode new_mode
+    cur_mode="$(state_get '.wallbash_mode' '0')"
+    [[ "$cur_mode" =~ ^[0-3]$ ]] || cur_mode=0
+    if [[ "${arg,,}" == "cycle" ]]; then
+        new_mode=$(( (cur_mode + 1) % 4 ))
+    else
+        new_mode="$(parse_mode_arg "$arg")" || {
+            log_err "Invalid Wallbash mode: $arg (expected 0|1|2|3|theme|auto|dark|light|cycle)"
+            exit 1
+        }
+    fi
+
+    state_update --argjson m "$new_mode" '.wallbash_mode = $m'
+    run_color_bridge --hypr-reload
+
+    local label
+    label="$(mode_label "$new_mode")"
+    notify_user "Wallbash Mode" "$label (mode $new_mode)"
+}
+
+list_animations() {
+    [[ -d "$ANIM_DIR" ]] || return 0
+    find -H "$ANIM_DIR" -maxdepth 1 -type f -name '*.lua' -printf '%f\n' \
+        | sed 's/\.lua$//' \
+        | sort -V
+}
+
+cmd_anim_set() {
+    local preset="${1:-}"
+    preset="${preset%.lua}"
+    [[ -n "$preset" ]] || { log_err "Usage: hyde-hybrid anim-set \"<preset>\""; exit 1; }
+    if [[ "$preset" == */* || "$preset" == "." || "$preset" == ".." ]]; then
+        log_err "Invalid animation preset name: $preset"
+        exit 1
+    fi
+    [[ -f "$ANIM_DIR/${preset}.lua" ]] || {
+        log_err "Animation preset not found: $ANIM_DIR/${preset}.lua"
+        exit 1
+    }
+
+    acquire_lock
+    atomic_write_file "$ANIM_CONF" "${preset}"$'\n'
+    state_update --arg a "$preset" '.animation = $a'
+
+    if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && command -v hyprctl >/dev/null 2>&1; then
+        hyprctl reload >/dev/null 2>&1 || true
+    fi
+
+    notify_user "Animation Preset" "$preset"
+}
+
+cmd_anim_select() {
+    require_cmd rofi
+    local presets=()
+    mapfile -t presets < <(list_animations)
+    if (( ${#presets[@]} == 0 )); then
+        notify_user "HyDE Hybrid" "No animation presets found in $ANIM_DIR"
+        exit 1
+    fi
+
+    local cur_anim=""
+    if [[ -f "$ANIM_CONF" ]]; then
+        cur_anim="$(head -n 1 "$ANIM_CONF" | tr -d '[:space:]')"
+    fi
+    if [[ -z "$cur_anim" ]]; then
+        cur_anim="$(state_get '.animation' '')"
+    fi
+
+    local chosen=""
+    chosen="$(printf '%s\n' "${presets[@]}" | rofi -dmenu -i \
+        -p "Animations" \
+        -theme "$ROFI_DIR/anim-selector.rasi" \
+        -select "$cur_anim" || true)"
+
+    if [[ -n "$chosen" ]]; then
+        cmd_anim_set "$chosen"
+    fi
+}
+
+cmd_apply() {
+    acquire_lock
+    ensure_state_file
+
+    local theme wall anim
+    theme="$(state_get '.theme' '')"
+    wall="$(state_get '.wallpaper' '')"
+    anim="$(state_get '.animation' '')"
+
+    # If no theme set yet, initialize from first installed theme
+    if [[ -z "$theme" || ! -d "$THEMES_DIR/$theme" ]]; then
+        theme="$(list_themes | head -n 1 || true)"
+        if [[ -n "$theme" ]]; then
+            wall="$(find_theme_wallpaper "$theme" || true)"
+            state_update --arg t "$theme" --arg w "$wall" '.theme = $t | .wallpaper = $w'
+        fi
+    fi
+
+    if [[ -n "$wall" && -f "$wall" ]]; then
+        apply_wallpaper_awww "$wall" "$WALL_TRANSITION"
+    fi
+
+    if [[ -n "$anim" && -f "$ANIM_DIR/${anim}.lua" ]]; then
+        atomic_write_file "$ANIM_CONF" "${anim}"$'\n'
+    fi
+
+    run_color_bridge --hypr-reload
+}
+
+cmd_status() {
+    ensure_state_file
+    local theme wall mode anim
+    theme="$(state_get '.theme' '(unset)')"
+    wall="$(state_get '.wallpaper' '(unset)')"
+    mode="$(state_get '.wallbash_mode' '0')"
+    anim="$(state_get '.animation' '(unset)')"
+    printf 'Theme:      %s\n' "$theme"
+    printf 'Wallpaper:  %s\n' "$wall"
+    printf 'Wallbash:   %s (%s)\n' "$mode" "$(mode_label "$mode")"
+    printf 'Animation:  %s\n' "$anim"
+}
+
+cmd_help() {
+    cat <<'EOF'
+Usage: hyde-hybrid <command> [args]
+
+Commands:
+  theme-select                 Open Rofi visual gallery to pick a HyDE theme
+  theme-set "<Theme Name>"     Switch to a specific HyDE theme
+  theme-next | theme-prev      Cycle through installed HyDE themes
+  wall-select                  Open Rofi visual gallery to pick a wallpaper
+  wall-set "<path>"            Set wallpaper and update dynamic colors
+  wall-next | wall-prev        Cycle wallpapers in the active theme
+  wallbash-mode <0|1|2|3|cycle> Set Wallbash mode (0=Theme, 1=Auto, 2=Dark, 3=Light)
+  wallbash-cycle               Cycle Wallbash mode (0 -> 1 -> 2 -> 3 -> 0)
+  anim-select                  Open Rofi picker for Hyprland animation presets
+  anim-set "<preset>"          Apply an animation preset from hyde-animations/
+  apply                        Re-apply current state.json cleanly
+  status                       Show active theme, wallpaper, Wallbash mode & animation
+EOF
+}
+
+# ---------------------------------------------------------------------------
+# Entrypoint
+# ---------------------------------------------------------------------------
+
+main() {
+    local subcmd="${1:-help}"
+    shift || true
+    case "$subcmd" in
+        theme-select)   cmd_theme_select "$@" ;;
+        theme-set)      cmd_theme_set "$@" ;;
+        theme-next)     cmd_theme_step next ;;
+        theme-prev)     cmd_theme_step prev ;;
+        wall-select)    cmd_wall_select "$@" ;;
+        wall-set)       cmd_wall_set "$@" ;;
+        wall-next)      cmd_wall_step next ;;
+        wall-prev)      cmd_wall_step prev ;;
+        wallbash-mode)  cmd_wallbash_mode "$@" ;;
+        wallbash-cycle) cmd_wallbash_mode cycle ;;
+        anim-select)    cmd_anim_select "$@" ;;
+        anim-set)       cmd_anim_set "$@" ;;
+        apply)          cmd_apply "$@" ;;
+        status)         cmd_status ;;
+        help | -h | --help) cmd_help ;;
+        *)
+            log_err "Unknown command: $subcmd"
+            cmd_help >&2
+            exit 1
+            ;;
+    esac
+}
+
+main "$@"

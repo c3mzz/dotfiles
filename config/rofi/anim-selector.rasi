@@ -1,0 +1,109 @@
+/**
+ * HyDE x Lucid Hybrid — Hyprland Animation Preset Picker (dmenu only)
+ */
+
+@import "theme.rasi"
+
+configuration {
+    show-icons:                  false;
+    font:                        "Adwaita Sans 11";
+    hover-select:                true;
+    me-select-entry:             "";
+    me-accept-entry:             "MousePrimary";
+}
+
+window {
+    enabled:                     true;
+    fullscreen:                  false;
+    width:                       28em;
+    transparency:                "real";
+    cursor:                      "default";
+    spacing:                     0px;
+    padding:                     16px;
+    border:                      2px;
+    border-radius:               16px;
+    border-color:                @main-br;
+    background-color:            @main-bg;
+}
+
+mainbox {
+    enabled:                     true;
+    orientation:                 vertical;
+    spacing:                     12px;
+    padding:                     0px;
+    children:                    [ "inputbar", "listview" ];
+    background-color:            transparent;
+}
+
+inputbar {
+    enabled:                     true;
+    spacing:                     10px;
+    padding:                     10px 14px;
+    border:                      1px;
+    border-radius:               10px;
+    border-color:                @main-br;
+    background-color:            transparent;
+    text-color:                  @main-fg;
+    children:                    [ "prompt", "entry" ];
+}
+
+prompt {
+    enabled:                     true;
+    background-color:            transparent;
+    text-color:                  @main-br;
+}
+
+entry {
+    enabled:                     true;
+    placeholder:                 "Select animation preset...";
+    placeholder-color:           @main-fg;
+    background-color:            transparent;
+    text-color:                  @main-fg;
+    cursor:                      text;
+}
+
+listview {
+    enabled:                     true;
+    columns:                     1;
+    lines:                       10;
+    cycle:                       true;
+    dynamic:                     true;
+    scrollbar:                   false;
+    layout:                      vertical;
+    fixed-height:                false;
+    spacing:                     6px;
+    padding:                     2px 0px;
+    background-color:            transparent;
+    text-color:                  @main-fg;
+    cursor:                      "default";
+}
+
+element {
+    enabled:                     true;
+    orientation:                 horizontal;
+    spacing:                     8px;
+    padding:                     10px 14px;
+    border-radius:               10px;
+    cursor:                      pointer;
+    background-color:            transparent;
+    text-color:                  @main-fg;
+}
+
+element normal.normal,
+element alternate.normal {
+    background-color:            transparent;
+    text-color:                  @main-fg;
+}
+
+element selected.normal {
+    background-color:            @select-bg;
+    text-color:                  @select-fg;
+}
+
+element-text {
+    horizontal-align:            0.0;
+    vertical-align:              0.5;
+    cursor:                      inherit;
+    background-color:            transparent;
+    text-color:                  inherit;
+}

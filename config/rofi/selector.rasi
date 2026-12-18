@@ -1,0 +1,122 @@
+/**
+ * HyDE x Lucid Hybrid — Theme Visual Gallery Picker (dmenu only)
+ */
+
+@import "theme.rasi"
+
+configuration {
+    show-icons:                  true;
+    font:                        "Adwaita Sans 11";
+    hover-select:                true;
+    me-select-entry:             "";
+    me-accept-entry:             "MousePrimary";
+}
+
+window {
+    enabled:                     true;
+    fullscreen:                  false;
+    width:                       90%;
+    transparency:                "real";
+    cursor:                      "default";
+    spacing:                     0px;
+    padding:                     18px;
+    border:                      2px;
+    border-radius:               18px;
+    border-color:                @main-br;
+    background-color:            @main-bg;
+}
+
+mainbox {
+    enabled:                     true;
+    orientation:                 vertical;
+    spacing:                     16px;
+    padding:                     0px;
+    children:                    [ "inputbar", "listview" ];
+    background-color:            transparent;
+}
+
+inputbar {
+    enabled:                     true;
+    spacing:                     10px;
+    padding:                     10px 16px;
+    border:                      1px;
+    border-radius:               12px;
+    border-color:                @main-br;
+    background-color:            transparent;
+    text-color:                  @main-fg;
+    children:                    [ "prompt", "entry" ];
+}
+
+prompt {
+    enabled:                     true;
+    background-color:            transparent;
+    text-color:                  @main-br;
+}
+
+entry {
+    enabled:                     true;
+    placeholder:                 "Filter themes...";
+    placeholder-color:           @main-fg;
+    background-color:            transparent;
+    text-color:                  @main-fg;
+    cursor:                      text;
+}
+
+listview {
+    enabled:                     true;
+    columns:                     4;
+    lines:                       1;
+    cycle:                       true;
+    dynamic:                     true;
+    scrollbar:                   false;
+    layout:                      vertical;
+    flow:                        horizontal;
+    fixed-height:                false;
+    fixed-columns:               true;
+    spacing:                     18px;
+    padding:                     6px;
+    background-color:            transparent;
+    text-color:                  @main-fg;
+    cursor:                      "default";
+}
+
+element {
+    enabled:                     true;
+    orientation:                 vertical;
+    spacing:                     10px;
+    padding:                     12px;
+    border-radius:               14px;
+    cursor:                      pointer;
+    background-color:            transparent;
+    text-color:                  @main-fg;
+}
+
+element normal.normal,
+element alternate.normal {
+    background-color:            transparent;
+    text-color:                  @main-fg;
+}
+
+element selected.normal {
+    background-color:            @select-bg;
+    text-color:                  @select-fg;
+}
+
+element-icon {
+    size:                        16em;
+    border-radius:               10px;
+    horizontal-align:            0.5;
+    vertical-align:              0.5;
+    cursor:                      inherit;
+    background-color:            transparent;
+    text-color:                  inherit;
+}
+
+element-text {
+    horizontal-align:            0.5;
+    vertical-align:              0.5;
+    padding:                     6px 4px 2px 4px;
+    cursor:                      inherit;
+    background-color:            transparent;
+    text-color:                  inherit;
+}

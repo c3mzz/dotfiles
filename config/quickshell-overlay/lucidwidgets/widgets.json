@@ -1,0 +1,145 @@
+{
+  "nextId": 25,
+  "boardFull": true,
+  "laidScale": 1,
+  "preset": "",
+  "saved": [],
+  "last": [],
+  "stash": [],
+  "instances": [
+    {
+      "uid": "w1",
+      "type": "visualiser",
+      "variant": "bars",
+      "wx": 0,
+      "wy": 940,
+      "bw": 1920,
+      "bh": 140,
+      "pinned": true,
+      "zoom": 1,
+      "zOrder": 85,
+      "screenName": "",
+      "opts": {
+        "density": "fine",
+        "tint": "accent",
+        "frost": true,
+        "rounded": true,
+        "flip": false,
+        "idleFade": true,
+        "tone": "auto"
+      }
+    },
+    {
+      "uid": "w16",
+      "type": "calendar",
+      "variant": "month",
+      "wx": 40,
+      "wy": 281,
+      "bw": 300,
+      "bh": 306,
+      "pinned": false,
+      "zoom": 1,
+      "zOrder": 82,
+      "screenName": "",
+      "opts": {
+        "showMonthName": true,
+        "tone": "auto"
+      }
+    },
+    {
+      "uid": "w17",
+      "type": "weather",
+      "variant": "compact",
+      "wx": 33,
+      "wy": 78,
+      "bw": 196,
+      "bh": 96,
+      "pinned": false,
+      "zoom": 1.6,
+      "zOrder": 76,
+      "screenName": "",
+      "opts": {
+        "tone": "auto"
+      }
+    },
+    {
+      "uid": "w19",
+      "type": "system",
+      "variant": "rings",
+      "wx": 1580,
+      "wy": 78,
+      "bw": 320,
+      "bh": 150,
+      "pinned": false,
+      "zoom": 1,
+      "zOrder": 79,
+      "screenName": "",
+      "opts": {
+        "showCpu": true,
+        "showRam": true,
+        "showDisk": true,
+        "showTemp": false,
+        "showGpu": false,
+        "interval": "2",
+        "tone": "auto"
+      }
+    },
+    {
+      "uid": "w20",
+      "type": "system",
+      "variant": "network",
+      "wx": 1580,
+      "wy": 281,
+      "bw": 320,
+      "bh": 170,
+      "pinned": false,
+      "zoom": 1,
+      "zOrder": 87,
+      "screenName": "",
+      "opts": {
+        "showCpu": true,
+        "showRam": true,
+        "showDisk": true,
+        "showTemp": false,
+        "showGpu": false,
+        "interval": "2",
+        "tone": "auto"
+      }
+    },
+    {
+      "uid": "w23",
+      "type": "fetch",
+      "variant": "terminal",
+      "wx": 40,
+      "wy": 641,
+      "bw": 380,
+      "bh": 318,
+      "pinned": false,
+      "zoom": 1,
+      "zOrder": 78,
+      "screenName": "",
+      "opts": {
+        "tone": "auto"
+      }
+    },
+    {
+      "uid": "w24",
+      "type": "media",
+      "variant": "card",
+      "wx": 1596,
+      "wy": 501,
+      "bw": 288,
+      "bh": 435,
+      "pinned": false,
+      "zoom": 1,
+      "zOrder": 86,
+      "screenName": "",
+      "opts": {
+        "artTint": true,
+        "showProgress": true,
+        "scroll": true,
+        "tone": "auto"
+      }
+    }
+  ]
+}
