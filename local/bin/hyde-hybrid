@@ -449,19 +449,29 @@ collect_active_wallpapers() {
         done < <(list_wallpapers_in_dir "$tdir")
     fi
 
-    if [[ "$include_user_dir" == "1" && -d "$HOME/Pictures/Wallpapers" ]]; then
-        while IFS= read -r w; do
-            if [[ -n "$w" ]]; then raw_list+=("$w"); fi
-        done < <(list_wallpapers_in_dir "$HOME/Pictures/Wallpapers")
+    if [[ "$include_user_dir" == "1" ]]; then
+        local udir
+        for udir in "$HOME/Pictures/Wallpapers" "$HOME/Pictures/wallpapers"; do
+            if [[ -d "$udir" ]]; then
+                while IFS= read -r w; do
+                    if [[ -n "$w" ]]; then raw_list+=("$w"); fi
+                done < <(list_wallpapers_in_dir "$udir")
+            fi
+        done
     fi
 
-    # Deduplicate by realpath while preserving order
+    # Deduplicate by realpath and basename+size (avoids duplicate Lucid matugen/pywal copies)
     declare -A seen=()
-    local w rp
+    declare -A seen_sig=()
+    local w rp base sz sig
     for w in "${raw_list[@]}"; do
         rp="$(realpath "$w" 2>/dev/null || printf '%s' "$w")"
-        if [[ -z "${seen[$rp]:-}" ]]; then
+        base="$(basename "$rp")"
+        sz="$(stat -c '%s' "$rp" 2>/dev/null || printf '0')"
+        sig="${base}:${sz}"
+        if [[ -z "${seen[$rp]:-}" && -z "${seen_sig[$sig]:-}" ]]; then
             seen["$rp"]=1
+            seen_sig["$sig"]=1
             printf '%s\n' "$rp"
         fi
     done
