@@ -190,7 +190,7 @@ list_wallpapers_in_dir() {
     find -H "$dir" -type f \
         \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' -o -iname '*.gif' \) \
         ! -path '*/logo/*' \
-        ! -path '*/.*' \
+        ! -name '.*' \
         -print | sort -V
 }
 
