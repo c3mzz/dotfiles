@@ -32,6 +32,7 @@ Useful flags:
 - `./install.sh --skip-lucid` — skip upstream Lucid base check if already installed
 - `./install.sh --skip-packages` — skip `pacman` installation
 - `./install.sh --skip-themes` — skip downloading HyDE theme packs
+- `./install.sh --skip-cursor-plugin` — skip building/loading the `hypr-dynamic-cursors` animation plugin
 - `./install.sh --overwrite-prefs` — also apply the repo's sanitized Lucid `prefs.json`
 
 ## Keybinds Cheat Sheet

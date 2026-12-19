@@ -662,10 +662,11 @@ def extract_wallbash_colors(wallpaper: Path, mode: int) -> dict[str, Any]:
         raise RuntimeError("ImageMagick `magick` binary not found in PATH")
 
     img_spec = f"{wallpaper}[0]"
+    magick_cmd = [magick_bin, "-limit", "thread", os.environ.get("HYDE_MAGICK_THREADS", "2")]
 
     # 1. Mean grayscale brightness (0..1)
     bri_proc = subprocess.run(
-        [magick_bin, img_spec, "-alpha", "off", "-resize", "256x256>", "-colorspace", "gray", "-format", "%[fx:mean]", "info:"],
+        [*magick_cmd, img_spec, "-alpha", "off", "-resize", "256x256>", "-colorspace", "gray", "-format", "%[fx:mean]", "info:"],
         capture_output=True,
         text=True,
         check=True,
@@ -675,7 +676,7 @@ def extract_wallbash_colors(wallpaper: Path, mode: int) -> dict[str, Any]:
     # 2. Mean HSL saturation (0..1) to detect monochrome wallpapers
     sat_proc = subprocess.run(
         [
-            magick_bin,
+            *magick_cmd,
             img_spec,
             "-alpha",
             "off",
@@ -701,7 +702,7 @@ def extract_wallbash_colors(wallpaper: Path, mode: int) -> dict[str, Any]:
     # 3. K-means dominant color clusters (mirrors HyDE wallbash.sh approach)
     hist_proc = subprocess.run(
         [
-            magick_bin,
+            *magick_cmd,
             img_spec,
             "-alpha",
             "off",
@@ -734,7 +735,7 @@ def extract_wallbash_colors(wallpaper: Path, mode: int) -> dict[str, Any]:
     if not clusters:
         # Ultra-safe single-pixel average fallback
         avg_proc = subprocess.run(
-            [magick_bin, img_spec, "-alpha", "off", "-resize", "1x1!", "-depth", "8", "-format", "%[hex:u.p{0,0}]", "info:"],
+            [*magick_cmd, img_spec, "-alpha", "off", "-resize", "1x1!", "-depth", "8", "-format", "%[hex:u.p{0,0}]", "info:"],
             capture_output=True,
             text=True,
             check=True,

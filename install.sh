@@ -5,8 +5,10 @@ REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SKIP_PACKAGES=false
 SKIP_LUCID=false
 SKIP_THEMES=false
+SKIP_CURSOR_PLUGIN=false
 OVERWRITE_PREFS=false
 DRY_RUN=false
+RESTART_QUICKSHELL=false
 DEFAULT_THEME="Catppuccin Mocha"
 TMP_DIRS=()
 
@@ -25,12 +27,13 @@ usage() {
 Lucid x HyDE Hybrid Dotfiles Installer (Hyprland 0.57+ Lua + Quickshell)
 
 Usage: ./install.sh [options]
-  --skip-packages     Skip pacman package installation
-  --skip-lucid        Skip checking/installing upstream Sn3akyy1/lucid base
-  --skip-themes       Skip downloading curated HyDE theme packs
-  --overwrite-prefs   Also overwrite existing ~/.config/quickshell/lucidprefs/prefs.json
-  --dry-run           Show planned actions without modifying any files
-  -h, --help          Show this help message
+  --skip-packages      Skip pacman package installation
+  --skip-lucid         Skip checking/installing upstream Sn3akyy1/lucid base
+  --skip-themes        Skip downloading curated HyDE theme packs
+  --skip-cursor-plugin Skip building/loading the hypr-dynamic-cursors plugin
+  --overwrite-prefs    Also overwrite existing ~/.config/quickshell/lucidprefs/prefs.json
+  --dry-run            Show planned actions without modifying any files
+  -h, --help           Show this help message
 EOF
 }
 
@@ -39,6 +42,7 @@ while [[ $# -gt 0 ]]; do
         --skip-packages) SKIP_PACKAGES=true ;;
         --skip-lucid) SKIP_LUCID=true ;;
         --skip-themes) SKIP_THEMES=true ;;
+        --skip-cursor-plugin) SKIP_CURSOR_PLUGIN=true ;;
         --overwrite-prefs) OVERWRITE_PREFS=true ;;
         --dry-run) DRY_RUN=true ;;
         -h|--help) usage; exit 0 ;;
@@ -163,6 +167,74 @@ ensure_lucid_base() {
     fi
 }
 
+# 3b. Ensure upstream Lucid base Hyprland modules & scripts are installed
+# Even when Lucid Quickshell is already installed (e.g., on CachyOS where users
+# kept their stock ~/.config/hypr/config/*.lua), hyprland.lua requires Lucid's
+# base modules/*.lua and scripts/{reload,cursor-plugin}.sh.
+ensure_lucid_hypr_base() {
+    local required_modules=(
+        binds.lua env.lua gestures.lua glass.lua input.lua json.lua
+        layout.lua lumen.lua misc.lua monitors.lua plugins.lua
+        specials.lua startup.lua
+    )
+    local required_scripts=(cursor-plugin.sh reload.sh)
+    local missing=() m s
+
+    for m in "${required_modules[@]}"; do
+        [[ -f "$HOME/.config/hypr/modules/$m" ]] || missing+=("modules/$m")
+    done
+    for s in "${required_scripts[@]}"; do
+        [[ -x "$HOME/.config/hypr/scripts/$s" ]] || missing+=("scripts/$s")
+    done
+
+    if (( ${#missing[@]} == 0 )); then
+        ok "Lucid base Hyprland modules & scripts present"
+        return 0
+    fi
+
+    info "Missing Lucid base Hyprland files (${#missing[@]}): ${missing[*]}"
+    if [[ "$DRY_RUN" == "true" ]]; then
+        printf '[DRY-RUN] Fetch support/hypr from https://github.com/Sn3akyy1/lucid and install missing base modules/scripts into ~/.config/hypr/\n'
+        return 0
+    fi
+
+    local tmp_hypr
+    tmp_hypr="$(mktemp -d -t lucid-hypr-base.XXXXXX)"
+    TMP_DIRS+=("$tmp_hypr")
+
+    info "Fetching support/hypr from upstream Sn3akyy1/lucid..."
+    if git clone --depth 1 --filter=blob:none --sparse https://github.com/Sn3akyy1/lucid "$tmp_hypr" >/dev/null 2>&1 \
+        && git -C "$tmp_hypr" sparse-checkout set support/hypr >/dev/null 2>&1; then
+        :
+    else
+        rm -rf "$tmp_hypr"
+        tmp_hypr="$(mktemp -d -t lucid-hypr-base.XXXXXX)"
+        TMP_DIRS+=("$tmp_hypr")
+        git clone --depth 1 https://github.com/Sn3akyy1/lucid "$tmp_hypr"
+    fi
+
+    mkdir -p "$HOME/.config/hypr/modules" "$HOME/.config/hypr/scripts"
+    for m in "${required_modules[@]}"; do
+        if [[ -f "$tmp_hypr/support/hypr/modules/$m" ]]; then
+            install -m 644 "$tmp_hypr/support/hypr/modules/$m" "$HOME/.config/hypr/modules/$m"
+        fi
+    done
+    for s in "${required_scripts[@]}"; do
+        if [[ -f "$tmp_hypr/support/hypr/scripts/$s" ]]; then
+            install -m 755 "$tmp_hypr/support/hypr/scripts/$s" "$HOME/.config/hypr/scripts/$s"
+        fi
+    done
+    rm -rf "$tmp_hypr"
+
+    for m in "${required_modules[@]}"; do
+        if [[ ! -f "$HOME/.config/hypr/modules/$m" ]]; then
+            warn "Required Lucid base module still missing: ~/.config/hypr/modules/$m"
+            exit 1
+        fi
+    done
+    ok "Lucid base Hyprland modules & scripts installed"
+}
+
 # 4. Install curated HyDE theme packs
 install_hyde_themes() {
     if [[ "$SKIP_THEMES" == "true" ]]; then
@@ -224,7 +296,7 @@ deploy_overlay() {
     run install -m 644 "$REPO_DIR/config/hypr/xdph.conf" "$HOME/.config/hypr/xdph.conf"
     run install -m 644 "$REPO_DIR/config/hypr/lucid-specials.lua" "$HOME/.config/hypr/lucid-specials.lua"
     run install -m 644 "$REPO_DIR/config/hypr/lucid-glass.lua" "$HOME/.config/hypr/lucid-glass.lua"
-    if [[ ! -f "$HOME/.config/hypr/lucid-settings.lua" ]]; then
+    if [[ ! -f "$HOME/.config/hypr/lucid-settings.lua" || "$OVERWRITE_PREFS" == "true" ]]; then
         run install -m 644 "$REPO_DIR/config/hypr/lucid-settings.lua" "$HOME/.config/hypr/lucid-settings.lua"
     fi
     for f in "$REPO_DIR/config/hypr/modules/"*.lua; do
@@ -257,8 +329,16 @@ deploy_overlay() {
     # Quickshell overlay (Pear Desktop high-res MediaWidget + widgets layout)
     if [[ -d "$HOME/.config/quickshell/lucidwidgets" ]]; then
         run install -m 644 "$REPO_DIR/config/quickshell-overlay/lucidwidgets/MediaWidget.qml" "$HOME/.config/quickshell/lucidwidgets/MediaWidget.qml"
-        if [[ ! -f "$HOME/.config/quickshell/lucidwidgets/widgets.json" ]]; then
-            run install -m 644 "$REPO_DIR/config/quickshell-overlay/lucidwidgets/widgets.json" "$HOME/.config/quickshell/lucidwidgets/widgets.json"
+        local widgets_cfg="$HOME/.config/quickshell/lucidwidgets/widgets.json"
+        local install_widgets=false
+        if [[ ! -f "$widgets_cfg" ]]; then
+            install_widgets=true
+        elif command -v jq >/dev/null 2>&1 && [[ "$(jq -r '(.instances // []) | length' "$widgets_cfg" 2>/dev/null || echo 1)" == "0" ]]; then
+            install_widgets=true
+        fi
+        if [[ "$install_widgets" == "true" ]]; then
+            run install -m 644 "$REPO_DIR/config/quickshell-overlay/lucidwidgets/widgets.json" "$widgets_cfg"
+            RESTART_QUICKSHELL=true
         fi
     else
         info "Skipping Lucid MediaWidget overlay (~/.config/quickshell/lucidwidgets not found)"
@@ -266,6 +346,18 @@ deploy_overlay() {
     if [[ -d "$HOME/.config/quickshell/lucidprefs" ]]; then
         local prefs_cfg="$HOME/.config/quickshell/lucidprefs/prefs.json"
         if [[ "$OVERWRITE_PREFS" == "true" || ! -f "$prefs_cfg" ]]; then
+            # Stop running Quickshell first so it doesn't overwrite prefs.json or lucid-settings.lua
+            if [[ "$DRY_RUN" == "false" ]] && command -v qs >/dev/null 2>&1; then
+                if qs list 2>/dev/null | grep -Fq "Config path: $HOME/.config/quickshell/shell.qml"; then
+                    qs kill -p "$HOME/.config/quickshell" >/dev/null 2>&1 || true
+                    local tries=0
+                    while (( tries < 30 )) && qs list 2>/dev/null | grep -Fq "Config path: $HOME/.config/quickshell/shell.qml"; do
+                        sleep 0.1
+                        tries=$((tries + 1))
+                    done
+                    RESTART_QUICKSHELL=true
+                fi
+            fi
             run install -m 644 "$REPO_DIR/config/quickshell-overlay/lucidprefs/prefs.json" "$prefs_cfg"
         elif [[ "$DRY_RUN" == "true" ]]; then
             printf '[DRY-RUN] Patch %s (set specialMusicApps="" if "auto")\n' "$prefs_cfg"
@@ -326,23 +418,139 @@ PYEOF
         fi
     fi
 
+    # Wire GTK3/GTK4 gtk.css -> colors.css and qt6ct.conf -> lucid.conf
+    # (replaces stale distro shell imports such as CachyOS noctalia.css/noctalia.conf)
+    local gtkdir gtkcss
+    for gtkdir in "$HOME/.config/gtk-3.0" "$HOME/.config/gtk-4.0"; do
+        gtkcss="$gtkdir/gtk.css"
+        if [[ "$DRY_RUN" == "true" ]]; then
+            printf '[DRY-RUN] Ensure %s imports colors.css\n' "$gtkcss"
+        else
+            mkdir -p "$gtkdir"
+            if [[ ! -f "$gtkcss" ]]; then
+                printf '@import url("colors.css");\n' > "$gtkcss"
+            elif ! grep -q 'colors\.css' "$gtkcss"; then
+                if grep -qxF '@import url("noctalia.css");' "$gtkcss"; then
+                    sed -i 's|@import url("noctalia.css");|@import url("colors.css");|' "$gtkcss"
+                else
+                    local tmp_css
+                    tmp_css="$(mktemp "$gtkdir/.gtk.css.XXXXXX")"
+                    { printf '@import url("colors.css");\n'; cat "$gtkcss"; } > "$tmp_css"
+                    mv -f "$tmp_css" "$gtkcss"
+                fi
+            fi
+        fi
+    done
+
+    local qt6_cfg="$HOME/.config/qt6ct/qt6ct.conf"
+    if [[ -f "$qt6_cfg" ]]; then
+        if [[ "$DRY_RUN" == "true" ]]; then
+            printf '[DRY-RUN] Ensure %s uses %s/.config/qt6ct/colors/lucid.conf\n' "$qt6_cfg" "$HOME"
+        else
+            python3 - "$qt6_cfg" "$HOME/.config/qt6ct/colors/lucid.conf" <<'PYEOF' || warn "Could not patch $qt6_cfg"
+import os, re, sys, tempfile
+
+cfg_path, target_scheme = sys.argv[1], sys.argv[2]
+text = open(cfg_path, "r", encoding="utf-8").read()
+orig = text
+if re.search(r"^color_scheme_path=", text, re.M):
+    text = re.sub(r"^color_scheme_path=.*$", f"color_scheme_path={target_scheme}", text, count=1, flags=re.M)
+elif "[Appearance]" in text:
+    text = text.replace("[Appearance]\n", f"[Appearance]\ncolor_scheme_path={target_scheme}\n", 1)
+if re.search(r"^custom_palette=", text, re.M):
+    text = re.sub(r"^custom_palette=.*$", "custom_palette=true", text, count=1, flags=re.M)
+if text != orig:
+    d = os.path.dirname(os.path.abspath(cfg_path))
+    fd, tmp = tempfile.mkstemp(prefix=".qt6ct.", suffix=".tmp", dir=d)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as out:
+            out.write(text)
+        os.chmod(tmp, os.stat(cfg_path).st_mode & 0o777)
+        os.replace(tmp, cfg_path)
+    except Exception:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+PYEOF
+        fi
+    fi
+
     ok "Overlay deployed"
 }
 
-# 6. Apply theme & reload services
+# 6. Apply theme, build/load cursor plugin & reload services
 finalize() {
     if [[ "$DRY_RUN" == "true" ]]; then
-        info "[DRY-RUN] Would apply '$DEFAULT_THEME', restart xdg-desktop-portal-hyprland, and reload Hyprland"
+        info "[DRY-RUN] Would apply '$DEFAULT_THEME', ensure cursor animation plugin, restart xdg-desktop-portal-hyprland, reload Hyprland, and ensure Lucid Quickshell is running"
         return 0
     fi
     if [[ -d "$HOME/.config/hyde/themes/$DEFAULT_THEME" ]]; then
         info "Applying initial HyDE theme: $DEFAULT_THEME"
         "$HOME/.local/bin/hyde-hybrid" theme-set "$DEFAULT_THEME" || true
     fi
+    if [[ -f "$HOME/.config/hyde/animation.conf" ]]; then
+        local cur_anim conf_anim
+        cur_anim="$(jq -r '.animation // empty' "$HOME/.config/hyde/state.json" 2>/dev/null || true)"
+        conf_anim="$(head -n 1 "$HOME/.config/hyde/animation.conf" | tr -d '[:space:]')"
+        if [[ -z "$cur_anim" && -n "$conf_anim" && -f "$HOME/.config/hypr/hyde-animations/${conf_anim}.lua" ]]; then
+            "$HOME/.local/bin/hyde-hybrid" anim-set "$conf_anim" || true
+        fi
+    fi
+
+    # Build/load hypr-dynamic-cursors plugin for cursor tilt & finder animations
+    local cursor_script="$HOME/.config/hypr/scripts/cursor-plugin.sh"
+    local cursor_so="${XDG_DATA_HOME:-$HOME/.local/share}/lucid/plugins/dynamic-cursors.so"
+    if [[ "$SKIP_CURSOR_PLUGIN" == "false" && -x "$cursor_script" ]]; then
+        if [[ ! -f "$cursor_so" ]]; then
+            if command -v git >/dev/null 2>&1 && command -v make >/dev/null 2>&1 \
+                && command -v g++ >/dev/null 2>&1 && command -v pkg-config >/dev/null 2>&1 \
+                && pkg-config --exists hyprland 2>/dev/null; then
+                info "Building hypr-dynamic-cursors animation plugin..."
+                "$cursor_script" build || warn "Could not build cursor plugin (optional; continuing)"
+            else
+                info "Skipping cursor plugin build (needs base-devel, git, and Hyprland headers)"
+            fi
+        fi
+        if [[ -f "$cursor_so" && -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
+            info "Ensuring hypr-dynamic-cursors plugin is loaded..."
+            "$cursor_script" ensure || warn "Could not load cursor plugin (continuing)"
+        fi
+    fi
+
     systemctl --user restart xdg-desktop-portal-hyprland 2>/dev/null || true
     if command -v hyprctl >/dev/null 2>&1 && [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]]; then
         info "Reloading Hyprland..."
         hyprctl reload || true
+        local cerrs
+        cerrs="$(hyprctl configerrors 2>/dev/null | sed '/^[[:space:]]*$/d' || true)"
+        if [[ -n "$cerrs" ]]; then
+            warn "Hyprland reported config errors after reload:"
+            printf '%s\n' "$cerrs" >&2
+        else
+            ok "Hyprland reloaded with 0 config errors"
+        fi
+
+        # Ensure Lucid Quickshell is running (replacing conflicting stock shells like noctalia)
+        local qs_running=false
+        if command -v qs >/dev/null 2>&1 && qs list 2>/dev/null | grep -Fq "Config path: $HOME/.config/quickshell/shell.qml"; then
+            qs_running=true
+        fi
+        if [[ "$RESTART_QUICKSHELL" == "true" || "$qs_running" == "false" ]]; then
+            pkill -x noctalia 2>/dev/null || true
+            if [[ "$qs_running" == "true" ]] && command -v qs >/dev/null 2>&1; then
+                qs kill -p "$HOME/.config/quickshell" >/dev/null 2>&1 || true
+                local tries=0
+                while (( tries < 30 )) && qs list 2>/dev/null | grep -Fq "Config path: $HOME/.config/quickshell/shell.qml"; do
+                    sleep 0.1
+                    tries=$((tries + 1))
+                done
+            fi
+            local launcher="$HOME/.config/lucid/launch-shell.sh"
+            if [[ -x "$launcher" ]]; then
+                info "Starting Lucid Quickshell..."
+                hyprctl dispatch "hl.dsp.exec_cmd(\"$launcher\")" >/dev/null 2>&1 || setsid "$launcher" >/dev/null 2>&1 &
+            fi
+        fi
     fi
     ok "Installation complete! Make sure ~/.local/bin is in your PATH."
 }
@@ -350,6 +558,7 @@ finalize() {
 backup_existing
 install_packages
 ensure_lucid_base
+ensure_lucid_hypr_base
 install_hyde_themes
 deploy_overlay
 finalize

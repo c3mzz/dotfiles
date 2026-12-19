@@ -23,9 +23,12 @@ ANIM_DIR="${HYDE_ANIM_DIR:-$XDG_CONFIG_HOME/hypr/hyde-animations}"
 THUMBS_DIR="${HYDE_THUMBS_DIR:-$XDG_CACHE_HOME/hyde-hybrid/thumbs}"
 if [[ -n "${XDG_RUNTIME_DIR:-}" && -d "${XDG_RUNTIME_DIR:-}" ]]; then
     LOCK_FILE="$XDG_RUNTIME_DIR/hyde-hybrid.lock"
+    PICKER_LOCK_FILE="$XDG_RUNTIME_DIR/hyde-hybrid-picker.lock"
 else
     LOCK_FILE="/tmp/hyde-hybrid-${UID:-$(id -u)}.lock"
+    PICKER_LOCK_FILE="/tmp/hyde-hybrid-picker-${UID:-$(id -u)}.lock"
 fi
+MAGICK_THREADS="${HYDE_MAGICK_THREADS:-2}"
 
 # Locate color_bridge.py (installed location first, then sibling staging dir)
 if [[ -n "${HYDE_HYBRID_LIB:-}" && -f "$HYDE_HYBRID_LIB/color_bridge.py" ]]; then
@@ -240,7 +243,7 @@ ensure_thumb() {
     fi
     if command -v magick >/dev/null 2>&1; then
         tmp="$(mktemp "$THUMBS_DIR/.thumb.${hash}.XXXXXX.png")"
-        if magick "${real}[0]" -strip -thumbnail 500x500^ -gravity center -extent 500x500 -quality 90 "$tmp" 2>/dev/null; then
+        if nice -n 15 magick -limit thread "$MAGICK_THREADS" "${real}[0]" -strip -thumbnail 500x500^ -gravity center -extent 500x500 -quality 90 "$tmp" 2>/dev/null; then
             mv -f "$tmp" "$thumb"
             printf '%s\n' "$thumb"
             return 0
@@ -363,9 +366,13 @@ cmd_theme_set() {
 
 cmd_theme_select() {
     require_cmd rofi
+    mkdir -p "$(dirname "$PICKER_LOCK_FILE")"
+    exec 8>"$PICKER_LOCK_FILE"
+    flock -n 8 || exit 0
     local themes=()
     mapfile -t themes < <(list_themes)
     if (( ${#themes[@]} == 0 )); then
+        exec 8>&-
         notify_user "HyDE Hybrid" "No themes found in $THEMES_DIR"
         exit 1
     fi
@@ -398,8 +405,9 @@ cmd_theme_select() {
             -p "Themes" \
             -theme "$ROFI_DIR/selector.rasi" \
             -theme-str "$r_override" \
-            -select "$cur_theme" || true
+            -select "$cur_theme" 8>&- || true
     )"
+    exec 8>&-
 
     if [[ -n "$chosen" ]]; then
         cmd_theme_set "$chosen"
@@ -507,9 +515,13 @@ cmd_wall_set() {
 
 cmd_wall_select() {
     require_cmd rofi
+    mkdir -p "$(dirname "$PICKER_LOCK_FILE")"
+    exec 8>"$PICKER_LOCK_FILE"
+    flock -n 8 || exit 0
     local walls=()
     mapfile -t walls < <(collect_active_wallpapers 1)
     if (( ${#walls[@]} == 0 )); then
+        exec 8>&-
         notify_user "HyDE Hybrid" "No wallpapers found for active theme."
         exit 1
     fi
@@ -544,8 +556,9 @@ cmd_wall_select() {
             -display-columns 1 \
             -theme "$ROFI_DIR/wall-selector.rasi" \
             -theme-str "$r_override" \
-            -select "$cur_base" || true
+            -select "$cur_base" 8>&- || true
     )"
+    exec 8>&-
 
     if [[ -n "$chosen" ]]; then
         local selected_path
