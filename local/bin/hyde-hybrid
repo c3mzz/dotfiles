@@ -83,8 +83,8 @@ require_cmd() {
 
 acquire_lock() {
     mkdir -p "$(dirname "$LOCK_FILE")"
-    exec {HYDE_LOCK_FD}>"$LOCK_FILE"
-    flock -w 15 "$HYDE_LOCK_FD" || {
+    exec 9>"$LOCK_FILE"
+    flock -w 15 9 || {
         log_err "Another hyde-hybrid operation is in progress."
         exit 1
     }
@@ -280,7 +280,7 @@ apply_wallpaper_awww() {
     fi
     if ! awww query >/dev/null 2>&1; then
         if command -v awww-daemon >/dev/null 2>&1; then
-            awww-daemon --format xrgb </dev/null >/dev/null 2>&1 &
+            setsid awww-daemon --format xrgb </dev/null >/dev/null 2>&1 9>&- &
             disown || true
             local tries=0
             while (( tries < 20 )); do
@@ -300,7 +300,7 @@ apply_wallpaper_awww() {
         fi
     fi
 
-    awww img "$(realpath "$img")" \
+    awww img "$(realpath "$img")" 9>&- \
         --transition-type "$trans" \
         --transition-bezier .43,1.19,1,.4 \
         --transition-duration "$WALL_DURATION" \
