@@ -30,6 +30,8 @@
     { "id": "snap-color", "keys": "SUPER + SHIFT + P", "desc": "Pick a colour from the screen", "category": "Screenshots", "type": "exec", "cmd": "qs ipc call snap color", "opts": { "locked": true } },
     { "id": "snap-text", "keys": "SUPER + CTRL + S", "desc": "Copy text from a region (OCR)", "category": "Screenshots", "type": "exec", "cmd": "qs ipc call snap text", "opts": { "locked": true } },
     { "id": "close", "keys": "SUPER + Q", "desc": "Close focused window", "category": "Windows", "type": "lua", "lua": "hl.dsp.window.close()" },
+    { "id": "minimize", "keys": "SUPER + M", "desc": "Minimize focused window", "category": "Windows", "type": "lua", "lua": "specials.minimize()" },
+    { "id": "unminimize", "keys": "SUPER + ALT + M", "desc": "Restore minimized window", "category": "Windows", "type": "lua", "lua": "specials.unminimize()" },
     { "id": "close-alt-f4", "keys": "ALT + F4", "desc": "Close focused window", "category": "Windows", "type": "lua", "lua": "hl.dsp.window.close()" },
     { "id": "kill", "keys": "SUPER + ALT + F4", "desc": "Kill focused window", "category": "Windows", "type": "lua", "lua": "hl.dsp.window.kill()" },
     { "id": "float", "keys": "SUPER + W", "desc": "Toggle floating", "category": "Windows", "type": "lua", "lua": "hl.dsp.window.float({ action = \"toggle\" })" },

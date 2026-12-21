@@ -6,6 +6,7 @@ SKIP_PACKAGES=false
 SKIP_LUCID=false
 SKIP_THEMES=false
 SKIP_CURSOR_PLUGIN=false
+SKIP_NVIM=false
 OVERWRITE_PREFS=false
 DRY_RUN=false
 RESTART_QUICKSHELL=false
@@ -31,6 +32,7 @@ Usage: ./install.sh [options]
   --skip-lucid         Skip checking/installing upstream Sn3akyy1/lucid base
   --skip-themes        Skip downloading curated HyDE theme packs
   --skip-cursor-plugin Skip building/loading the hypr-dynamic-cursors plugin
+  --skip-nvim          Skip deploying Neovim (~/.config/nvim) configuration
   --overwrite-prefs    Also overwrite existing ~/.config/quickshell/lucidprefs/prefs.json
   --dry-run            Show planned actions without modifying any files
   -h, --help           Show this help message
@@ -43,6 +45,7 @@ while [[ $# -gt 0 ]]; do
         --skip-lucid) SKIP_LUCID=true ;;
         --skip-themes) SKIP_THEMES=true ;;
         --skip-cursor-plugin) SKIP_CURSOR_PLUGIN=true ;;
+        --skip-nvim) SKIP_NVIM=true ;;
         --overwrite-prefs) OVERWRITE_PREFS=true ;;
         --dry-run) DRY_RUN=true ;;
         -h|--help) usage; exit 0 ;;
@@ -72,26 +75,56 @@ backup_existing() {
     fi
     mkdir -p "$bdir"
     local d rel
-    for d in hypr lucid rofi hyde xdg-desktop-portal gtk-3.0 gtk-4.0 qt6ct; do
+    for d in hypr lucid rofi hyde xdg-desktop-portal gtk-3.0 gtk-4.0 qt6ct fontconfig fastfetch nvim; do
         if [[ -e "$HOME/.config/$d" ]]; then
             cp -a "$HOME/.config/$d" "$bdir/$d"
         fi
     done
-    for rel in \
-        "quickshell/lucidwidgets/MediaWidget.qml" \
-        "quickshell/lucidwidgets/widgets.json" \
-        "quickshell/lucidprefs/prefs.json" \
-        "YouTube Music/config.json"; do
+    local qs_overlay_files=(
+        "quickshell/shell.qml"
+        "quickshell/Prefs.qml"
+        "quickshell/Agenda.qml"
+        "quickshell/ClockLink.qml"
+        "quickshell/lucidbar/ClockCalendar.qml"
+        "quickshell/lucidbar/Mpris.qml"
+        "quickshell/lucidbar/ThermalProfile.qml"
+        "quickshell/lucidclock/ClockApp.qml"
+        "quickshell/lucidclock/RemindersPage.qml"
+        "quickshell/luciddesktop/desktop-icons.py"
+        "quickshell/luciddocks/Dock.qml"
+        "quickshell/luciddocks/DockItem.qml"
+        "quickshell/luciddocks/StackPopup.qml"
+        "quickshell/lucidlumen/FileGlyph.qml"
+        "quickshell/lucidlumen/GridCell.qml"
+        "quickshell/lucidprefs/DateTimePage.qml"
+        "quickshell/lucidprefs/calfeeds.py"
+        "quickshell/lucidprefs/prefs.json"
+        "quickshell/lucidui/ShapedImage.qml"
+        "quickshell/lucidwidgets/MediaWidget.qml"
+        "quickshell/lucidwidgets/VisualiserWidget.qml"
+        "quickshell/lucidwidgets/WidgetLayer.qml"
+        "quickshell/lucidwidgets/widgets.json"
+        "YouTube Music/config.json"
+    )
+    for rel in "${qs_overlay_files[@]}"; do
         if [[ -f "$HOME/.config/$rel" ]]; then
             mkdir -p "$bdir/$(dirname "$rel")"
             cp -a "$HOME/.config/$rel" "$bdir/$rel"
+        fi
+    done
+    for rel in \
+        "bin/exe-thumbnailer" \
+        "share/thumbnailers/exe.thumbnailer"; do
+        if [[ -f "$HOME/.local/$rel" ]]; then
+            mkdir -p "$bdir/local/$(dirname "$rel")"
+            cp -a "$HOME/.local/$rel" "$bdir/local/$rel"
         fi
     done
     cat > "$bdir/restore.sh" <<'RESTORE_EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
-for d in hypr lucid rofi hyde xdg-desktop-portal gtk-3.0 gtk-4.0 qt6ct; do
+for d in hypr lucid rofi hyde xdg-desktop-portal gtk-3.0 gtk-4.0 qt6ct fontconfig fastfetch nvim; do
     if [[ -e "$DIR/$d" ]]; then
         rm -rf "$HOME/.config/$d"
         mkdir -p "$HOME/.config"
@@ -99,13 +132,41 @@ for d in hypr lucid rofi hyde xdg-desktop-portal gtk-3.0 gtk-4.0 qt6ct; do
     fi
 done
 for rel in \
-    "quickshell/lucidwidgets/MediaWidget.qml" \
-    "quickshell/lucidwidgets/widgets.json" \
+    "quickshell/shell.qml" \
+    "quickshell/Prefs.qml" \
+    "quickshell/Agenda.qml" \
+    "quickshell/ClockLink.qml" \
+    "quickshell/lucidbar/ClockCalendar.qml" \
+    "quickshell/lucidbar/Mpris.qml" \
+    "quickshell/lucidbar/ThermalProfile.qml" \
+    "quickshell/lucidclock/ClockApp.qml" \
+    "quickshell/lucidclock/RemindersPage.qml" \
+    "quickshell/luciddesktop/desktop-icons.py" \
+    "quickshell/luciddocks/Dock.qml" \
+    "quickshell/luciddocks/DockItem.qml" \
+    "quickshell/luciddocks/StackPopup.qml" \
+    "quickshell/lucidlumen/FileGlyph.qml" \
+    "quickshell/lucidlumen/GridCell.qml" \
+    "quickshell/lucidprefs/DateTimePage.qml" \
+    "quickshell/lucidprefs/calfeeds.py" \
     "quickshell/lucidprefs/prefs.json" \
+    "quickshell/lucidui/ShapedImage.qml" \
+    "quickshell/lucidwidgets/MediaWidget.qml" \
+    "quickshell/lucidwidgets/VisualiserWidget.qml" \
+    "quickshell/lucidwidgets/WidgetLayer.qml" \
+    "quickshell/lucidwidgets/widgets.json" \
     "YouTube Music/config.json"; do
     if [[ -f "$DIR/$rel" ]]; then
         mkdir -p "$HOME/.config/$(dirname "$rel")"
         cp -a "$DIR/$rel" "$HOME/.config/$rel"
+    fi
+done
+for rel in \
+    "bin/exe-thumbnailer" \
+    "share/thumbnailers/exe.thumbnailer"; do
+    if [[ -f "$DIR/local/$rel" ]]; then
+        mkdir -p "$HOME/.local/$(dirname "$rel")"
+        cp -a "$DIR/local/$rel" "$HOME/.local/$rel"
     fi
 done
 systemctl --user restart xdg-desktop-portal-hyprland 2>/dev/null || true
@@ -127,7 +188,7 @@ install_packages() {
         return 0
     fi
     local pkgs=(rofi imagemagick jq playerctl brightnessctl python libnotify git)
-    for opt in awww quickshell matugen pear-desktop papirus-icon-theme; do
+    for opt in awww quickshell matugen pear-desktop papirus-icon-theme python-pillow fastfetch neovim noto-fonts; do
         if pacman -Si "$opt" >/dev/null 2>&1; then
             pkgs+=("$opt")
         fi
@@ -285,10 +346,17 @@ install_hyde_themes() {
 deploy_overlay() {
     info "Deploying Lucid x HyDE hybrid overlay..."
 
-    # HyDE hybrid CLI & color bridge
-    run mkdir -p "$HOME/.local/bin" "$HOME/.local/lib/hyde-hybrid"
+    # HyDE hybrid CLI, color bridge & Windows .exe icon thumbnailer
+    run mkdir -p "$HOME/.local/bin" "$HOME/.local/lib/hyde-hybrid" "$HOME/.local/share/thumbnailers"
     run install -m 755 "$REPO_DIR/local/bin/hyde-hybrid" "$HOME/.local/bin/hyde-hybrid"
     run install -m 755 "$REPO_DIR/local/lib/hyde-hybrid/color_bridge.py" "$HOME/.local/lib/hyde-hybrid/color_bridge.py"
+    run install -m 755 "$REPO_DIR/local/bin/exe-thumbnailer" "$HOME/.local/bin/exe-thumbnailer"
+    if [[ "$DRY_RUN" == "true" ]]; then
+        printf '[DRY-RUN] Render %s -> %s\n' "$REPO_DIR/local/share/thumbnailers/exe.thumbnailer" "$HOME/.local/share/thumbnailers/exe.thumbnailer"
+    else
+        sed "s|__HOME__|$HOME|g" "$REPO_DIR/local/share/thumbnailers/exe.thumbnailer" > "$HOME/.local/share/thumbnailers/exe.thumbnailer"
+        chmod 644 "$HOME/.local/share/thumbnailers/exe.thumbnailer"
+    fi
 
     # Hyprland Lua modules, 19 HyDE animation presets, xdph 60fps cap, Lucid helpers
     run mkdir -p "$HOME/.config/hypr/modules" "$HOME/.config/hypr/hyde-animations"
@@ -326,9 +394,29 @@ deploy_overlay() {
     run mkdir -p "$HOME/.config/xdg-desktop-portal"
     run install -m 644 "$REPO_DIR/config/xdg-desktop-portal/hyprland-portals.conf" "$HOME/.config/xdg-desktop-portal/hyprland-portals.conf"
 
-    # Quickshell overlay (Pear Desktop high-res MediaWidget + widgets layout)
+    # Quickshell overlay (dock minimize, thermal profile, high-res art, calendar/reminders, exe icons, widgets)
+    if [[ -d "$HOME/.config/quickshell" ]]; then
+        local qrel qsrc qdst qmode
+        while IFS= read -r -d '' qsrc; do
+            qrel="${qsrc#"$REPO_DIR/config/quickshell-overlay/"}"
+            case "$qrel" in
+                lucidwidgets/widgets.json|lucidprefs/prefs.json) continue ;;
+            esac
+            qdst="$HOME/.config/quickshell/$qrel"
+            run mkdir -p "$(dirname "$qdst")"
+            if [[ "$qrel" == *.py ]]; then
+                qmode=755
+            else
+                qmode=644
+            fi
+            run install -m "$qmode" "$qsrc" "$qdst"
+            RESTART_QUICKSHELL=true
+        done < <(find "$REPO_DIR/config/quickshell-overlay" -type f -print0 | sort -z)
+    else
+        info "Skipping Quickshell overlay (~/.config/quickshell not found)"
+    fi
+
     if [[ -d "$HOME/.config/quickshell/lucidwidgets" ]]; then
-        run install -m 644 "$REPO_DIR/config/quickshell-overlay/lucidwidgets/MediaWidget.qml" "$HOME/.config/quickshell/lucidwidgets/MediaWidget.qml"
         local widgets_cfg="$HOME/.config/quickshell/lucidwidgets/widgets.json"
         local install_widgets=false
         if [[ ! -f "$widgets_cfg" ]]; then
@@ -340,8 +428,6 @@ deploy_overlay() {
             run install -m 644 "$REPO_DIR/config/quickshell-overlay/lucidwidgets/widgets.json" "$widgets_cfg"
             RESTART_QUICKSHELL=true
         fi
-    else
-        info "Skipping Lucid MediaWidget overlay (~/.config/quickshell/lucidwidgets not found)"
     fi
     if [[ -d "$HOME/.config/quickshell/lucidprefs" ]]; then
         local prefs_cfg="$HOME/.config/quickshell/lucidprefs/prefs.json"
@@ -472,6 +558,27 @@ if text != orig:
             os.unlink(tmp)
         raise
 PYEOF
+        fi
+    fi
+
+    # Fontconfig (Thai looped font preference) & Fastfetch
+    run mkdir -p "$HOME/.config/fontconfig" "$HOME/.config/fastfetch"
+    run install -m 644 "$REPO_DIR/config/fontconfig/fonts.conf" "$HOME/.config/fontconfig/fonts.conf"
+    run install -m 644 "$REPO_DIR/config/fastfetch/config.jsonc" "$HOME/.config/fastfetch/config.jsonc"
+    if [[ "$DRY_RUN" == "false" ]] && command -v fc-cache >/dev/null 2>&1; then
+        fc-cache -f >/dev/null 2>&1 || true
+    fi
+
+    # Neovim (NvChad)
+    if [[ "$SKIP_NVIM" == "true" ]]; then
+        info "Skipping Neovim configuration (--skip-nvim)"
+    elif [[ -d "$REPO_DIR/config/nvim" ]]; then
+        if [[ "$DRY_RUN" == "true" ]]; then
+            printf '[DRY-RUN] Deploy %s -> %s\n' "$REPO_DIR/config/nvim" "$HOME/.config/nvim"
+        else
+            rm -rf "$HOME/.config/nvim"
+            mkdir -p "$HOME/.config"
+            cp -a "$REPO_DIR/config/nvim" "$HOME/.config/nvim"
         fi
     fi
 

@@ -1,0 +1,4 @@
+[Thumbnailer Entry]
+TryExec=__HOME__/.local/bin/exe-thumbnailer
+Exec=__HOME__/.local/bin/exe-thumbnailer %i %o %s
+MimeType=application/x-msdownload;application/x-ms-dos-executable;application/vnd.microsoft.portable-executable;application/x-dosexec;

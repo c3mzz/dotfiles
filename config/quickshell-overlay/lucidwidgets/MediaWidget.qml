@@ -39,8 +39,12 @@ WidgetBody {
 
     function upgradeArtUrl(u) {
         const s = String(u || "");
-        if (/^https?:\/\/lh3\.googleusercontent\.com\//.test(s))
-            return s.replace(/=w\d+-h\d+[^&\s]*/i, "=w544-h544-l90-rj");
+        if (/^https?:\/\/(lh3|yt3)\.googleusercontent\.com\//.test(s)) {
+            if (/=w\d+-h\d+/i.test(s))
+                return s.replace(/=w\d+-h\d+[^&\s]*/i, "=w1024-h1024-l90-rj");
+            if (/=s\d+/i.test(s))
+                return s.replace(/=s\d+[^&\s]*/i, "=w1024-h1024-l90-rj");
+        }
         return s;
     }
 
@@ -293,6 +297,8 @@ WidgetBody {
             source: w.artSource
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
+            smooth: true
+            mipmap: true
             sourceSize.width: Theme.dp(512)
             sourceSize.height: Theme.dp(512)
             visible: covImg.status === Image.Ready
@@ -722,6 +728,7 @@ WidgetBody {
             height: width
             shape: "cookie12"
             source: w.artSource
+            decode: Theme.dp(512)
             fallbackColor: Theme.alpha(w.ink, 0.1)
 
             RotationAnimation on rotation {
@@ -942,7 +949,7 @@ WidgetBody {
             height: width
             shape: "circle"
             source: w.artSource
-            decode: Theme.dp(256)
+            decode: Theme.dp(512)
             fallbackColor: Theme.alpha(w.ink, 0.1)
 
             Icon {
@@ -1003,7 +1010,7 @@ WidgetBody {
             shape: blob.shown
             to: w.trackShape
             source: w.artSource
-            decode: Theme.dp(384)
+            decode: Theme.dp(512)
             fallbackColor: Theme.alpha(w.fill, 1)
             Component.onCompleted: blob.shown = w.trackShape
 
@@ -1145,6 +1152,7 @@ WidgetBody {
             height: width
             shape: "circle"
             source: w.artSource
+            decode: Theme.dp(512)
             fallbackColor: Theme.alpha(w.ink, 0.1)
 
             Icon {

@@ -14,8 +14,12 @@ A Hyprland (`0.57+` Lua API) desktop combining **[Sn3akyy1/lucid](https://github
   - Atomically writes Lucid's 36-token Material 3 palette (`~/.cache/quickshell/matugen.json`), GTK3/GTK4 colors, Qt6ct palette, Hyprland Lua theme borders/blur, and Rofi theme colors — while strictly preserving Lucid's cursor, fonts, and SDDM.
   - Rofi is configured **strictly for Theme, Wallpaper, and Animation visual pickers** (apps stay on Lucid's launcher).
 - **Extras Included:**
-  - **Pear Desktop-only Media Widget:** Desktop media card filters strictly to Pear Desktop (ignoring browser videos), prefers Pear's native high-resolution MPRIS cover art, and hides the `com.github.th-ch.youtube-music` badge.
+  - **Window Minimize / Unminimize + Dock Integration:** `Super + M` / `Super + Alt + M` moves windows to/from `special:minimized` (`modules/specials.lua`) with matching Lucid Dock restore & stack popup behavior.
+  - **Thermal / Power Profile Bar Pill:** Click or scroll on the bar's `ThermalProfile` pill to switch between Quiet / Balanced / Perf with live CPU/GPU temps.
+  - **High-Res Pear Desktop Media & Visualiser:** Desktop media card filters strictly to Pear Desktop, upgrades cover art up to `1024×1024` across `MediaWidget`, `Mpris`, and `ShapedImage`, and includes updated `VisualiserWidget` / `WidgetLayer` and Calendar / Reminders UI overlays.
+  - **Windows `.exe` Icon Thumbnailer:** Extracts embedded PE icons via `~/.local/bin/exe-thumbnailer` + FreeDesktop `.thumbnailer` entry with Lucid Desktop & Lumen integration.
   - **High-Refresh Screen Share Fix:** Caps `xdg-desktop-portal-hyprland` screencopy to 60 FPS in `xdph.conf` to prevent 144Hz/240Hz WebRTC encoder throttling.
+  - **Standalone Configs:** NvChad Neovim (`config/nvim`), Fastfetch (`config/fastfetch/config.jsonc`), and Fontconfig preferring `Noto Sans Thai Looped` (`config/fontconfig/fonts.conf`).
 
 ## Quick Install
 
@@ -33,6 +37,7 @@ Useful flags:
 - `./install.sh --skip-packages` — skip `pacman` installation
 - `./install.sh --skip-themes` — skip downloading HyDE theme packs
 - `./install.sh --skip-cursor-plugin` — skip building/loading the `hypr-dynamic-cursors` animation plugin
+- `./install.sh --skip-nvim` — skip deploying `~/.config/nvim`
 - `./install.sh --overwrite-prefs` — also apply the repo's sanitized Lucid `prefs.json`
 
 ## Keybinds Cheat Sheet
@@ -43,6 +48,7 @@ Useful flags:
 | `Super + S` | Lucid Settings |
 | `Super + /` | Keybind Cheat Sheet |
 | `Super + Q` | Close Window / Overlay |
+| `Super + M` / `Super + Alt + M` | Minimize / Restore Window |
 | `Super + L` | Lock Screen |
 | `Super + Backspace` | Session / Power Menu |
 | `Super + .` | Emoji Picker |
