@@ -346,6 +346,20 @@ install_hyde_themes() {
 deploy_overlay() {
     info "Deploying Lucid x HyDE hybrid overlay..."
 
+    # Stop running Quickshell before overwriting prefs, widgets, or lucid-*.lua
+    # so it cannot race and clobber restored files on exit
+    if [[ "$DRY_RUN" == "false" ]] && [[ "$OVERWRITE_PREFS" == "true" || -d "$HOME/.config/quickshell" ]] && command -v qs >/dev/null 2>&1; then
+        if qs list 2>/dev/null | grep -Fq "Config path: $HOME/.config/quickshell/shell.qml"; then
+            qs kill -p "$HOME/.config/quickshell" >/dev/null 2>&1 || true
+            local tries=0
+            while (( tries < 30 )) && qs list 2>/dev/null | grep -Fq "Config path: $HOME/.config/quickshell/shell.qml"; do
+                sleep 0.1
+                tries=$((tries + 1))
+            done
+            RESTART_QUICKSHELL=true
+        fi
+    fi
+
     # HyDE hybrid CLI, color bridge & Windows .exe icon thumbnailer
     run mkdir -p "$HOME/.local/bin" "$HOME/.local/lib/hyde-hybrid" "$HOME/.local/share/thumbnailers"
     run install -m 755 "$REPO_DIR/local/bin/hyde-hybrid" "$HOME/.local/bin/hyde-hybrid"
@@ -367,6 +381,9 @@ deploy_overlay() {
     if [[ ! -f "$HOME/.config/hypr/lucid-settings.lua" || "$OVERWRITE_PREFS" == "true" ]]; then
         run install -m 644 "$REPO_DIR/config/hypr/lucid-settings.lua" "$HOME/.config/hypr/lucid-settings.lua"
     fi
+    if [[ ! -f "$HOME/.config/hypr/lucid-startup.lua" || "$OVERWRITE_PREFS" == "true" ]]; then
+        run install -m 644 "$REPO_DIR/config/hypr/lucid-startup.lua" "$HOME/.config/hypr/lucid-startup.lua"
+    fi
     for f in "$REPO_DIR/config/hypr/modules/"*.lua; do
         run install -m 644 "$f" "$HOME/.config/hypr/modules/$(basename "$f")"
     done
@@ -376,7 +393,7 @@ deploy_overlay() {
 
     # Default HyDE animation preset
     run mkdir -p "$HOME/.config/hyde"
-    if [[ ! -f "$HOME/.config/hyde/animation.conf" ]]; then
+    if [[ ! -f "$HOME/.config/hyde/animation.conf" || "$OVERWRITE_PREFS" == "true" ]]; then
         run install -m 644 "$REPO_DIR/config/hyde/animation.conf" "$HOME/.config/hyde/animation.conf"
     fi
 
@@ -419,7 +436,7 @@ deploy_overlay() {
     if [[ -d "$HOME/.config/quickshell/lucidwidgets" ]]; then
         local widgets_cfg="$HOME/.config/quickshell/lucidwidgets/widgets.json"
         local install_widgets=false
-        if [[ ! -f "$widgets_cfg" ]]; then
+        if [[ "$OVERWRITE_PREFS" == "true" || ! -f "$widgets_cfg" ]]; then
             install_widgets=true
         elif command -v jq >/dev/null 2>&1 && [[ "$(jq -r '(.instances // []) | length' "$widgets_cfg" 2>/dev/null || echo 1)" == "0" ]]; then
             install_widgets=true
@@ -432,19 +449,8 @@ deploy_overlay() {
     if [[ -d "$HOME/.config/quickshell/lucidprefs" ]]; then
         local prefs_cfg="$HOME/.config/quickshell/lucidprefs/prefs.json"
         if [[ "$OVERWRITE_PREFS" == "true" || ! -f "$prefs_cfg" ]]; then
-            # Stop running Quickshell first so it doesn't overwrite prefs.json or lucid-settings.lua
-            if [[ "$DRY_RUN" == "false" ]] && command -v qs >/dev/null 2>&1; then
-                if qs list 2>/dev/null | grep -Fq "Config path: $HOME/.config/quickshell/shell.qml"; then
-                    qs kill -p "$HOME/.config/quickshell" >/dev/null 2>&1 || true
-                    local tries=0
-                    while (( tries < 30 )) && qs list 2>/dev/null | grep -Fq "Config path: $HOME/.config/quickshell/shell.qml"; do
-                        sleep 0.1
-                        tries=$((tries + 1))
-                    done
-                    RESTART_QUICKSHELL=true
-                fi
-            fi
             run install -m 644 "$REPO_DIR/config/quickshell-overlay/lucidprefs/prefs.json" "$prefs_cfg"
+            RESTART_QUICKSHELL=true
         elif [[ "$DRY_RUN" == "true" ]]; then
             printf '[DRY-RUN] Patch %s (set specialMusicApps="" if "auto")\n' "$prefs_cfg"
         else
@@ -599,7 +605,7 @@ finalize() {
         local cur_anim conf_anim
         cur_anim="$(jq -r '.animation // empty' "$HOME/.config/hyde/state.json" 2>/dev/null || true)"
         conf_anim="$(head -n 1 "$HOME/.config/hyde/animation.conf" | tr -d '[:space:]')"
-        if [[ -z "$cur_anim" && -n "$conf_anim" && -f "$HOME/.config/hypr/hyde-animations/${conf_anim}.lua" ]]; then
+        if [[ ( -z "$cur_anim" || "$OVERWRITE_PREFS" == "true" ) && -n "$conf_anim" && -f "$HOME/.config/hypr/hyde-animations/${conf_anim}.lua" ]]; then
             "$HOME/.local/bin/hyde-hybrid" anim-set "$conf_anim" || true
         fi
     fi
